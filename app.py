@@ -37,6 +37,11 @@ IKON_MENU = {"Overview": "🏠", "Data Management": "🗄️", "Numerical Comput
 
 ss = st.session_state
 
+# Skenario simulasi: 4 skenario dari core/simulasi.py + 1 skenario kondisi BAHAYA.
+# Unbalance berat: komponen 1x = 0,45 g pada 24,2 Hz (≈ 20 mm/s RMS kecepatan getar,
+# zona D ISO 10816 untuk motor kecil) sehingga RMS akselerasi melewati batas bahaya 0,25 g.
+SKENARIO = {**sm.SKENARIO, "Unbalance berat (kondisi bahaya)": sm.ParameterMotor(a1=0.45, a2=0.03)}
+
 
 # ---------------------------------------------------------------------------
 # State
@@ -59,7 +64,7 @@ def jalankan_komputasi():
 
 if "df" not in ss:
     ss.cfg = pl.KonfigurasiAnalisis()
-    buat_simulasi("Normal", sm.SKENARIO["Normal"], sm.ParameterAkuisisi())
+    buat_simulasi("Normal", SKENARIO["Normal"], sm.ParameterAkuisisi())
 
 punya_ref = ss.sumber == "simulasi"
 
@@ -252,8 +257,8 @@ def halaman_data():
     with tab_sim:
         st.markdown("Data dibangkitkan dari **sinyal referensi analitik + noise sintetis**, sesuai "
                     "panduan scope: *tambahkan noise sintetis pada sinyal referensi* dan *rekam berulang*.")
-        nama = st.selectbox("Kondisi motor", list(sm.SKENARIO), index=list(sm.SKENARIO).index(ss.get("skenario", "Normal")) if punya_ref else 0)
-        m0 = sm.SKENARIO[nama]
+        nama = st.selectbox("Kondisi motor", list(SKENARIO), index=list(SKENARIO).index(ss.get("skenario", "Normal")) if punya_ref else 0)
+        m0 = SKENARIO[nama]
         a0 = ss.akuisisi if punya_ref else sm.ParameterAkuisisi()
         with st.form("form_sim"):
             c1, c2, c3 = st.columns(3)
@@ -666,6 +671,8 @@ Batas ini adalah asumsi awal. Pada implementasi nyata, batas ditentukan dari bas
             "Unbalance (rotor tidak seimbang)": "Lakukan balancing impeller/rotor; periksa kotoran atau kerak yang menempel pada impeller.",
             "Misalignment (poros tidak sebaris)": "Periksa kesebarisan kopling motor dan pompa dengan dial indicator atau laser alignment.",
             "Cacat bearing (outer race)": "Jadwalkan penggantian bearing DE; periksa pelumasan; tingkatkan frekuensi pemantauan.",
+            "Unbalance berat (kondisi bahaya)": "Hentikan motor secepatnya untuk inspeksi; lakukan balancing rotor/impeller dan periksa "
+                                                "kerusakan bearing serta baut dudukan sebelum dioperasikan kembali.",
         }
         st.success(rek.get(ss.skenario, "Bandingkan dengan baseline motor yang sehat."))
 

@@ -20,7 +20,7 @@ Semua data diberi label "DATA SIMULASI" di dashboard. Gangguan yang dimodelkan:
 | Jitter timestamp (σ 20 µs) | latensi interrupt ESP32 | **interpolasi** ke grid seragam |
 | Paket hilang (5%) | WiFi/MQTT | **interpolasi** pengisi celah |
 
-Kondisi motor yang bisa disimulasikan: **Normal**, **Unbalance**, **Misalignment**, **Cacat bearing (outer race)**.
+Kondisi motor yang bisa disimulasikan: **Normal**, **Unbalance**, **Misalignment**, **Cacat bearing (outer race)**, dan **Unbalance berat (kondisi bahaya)**.
 
 ## Algoritma numerik (ditulis sendiri di `core/numerik.py`)
 
@@ -77,7 +77,8 @@ core/pipeline.py     alur analisis + indikator + status
 core/evaluasi.py     skenario uji & validasi
 core/laporan.py      pembuat laporan HTML
 tests/               uji unit (10 uji)
-data/                contoh data simulasi 4 kondisi (3 rekaman masing-masing)
+data/                contoh data simulasi 5 kondisi (3 rekaman masing-masing); status: normal = BAIK,
+                     unbalance/misalignment/bearing = WASPADA, bahaya_unbalance_berat = BAHAYA
 ```
 
 ## Asumsi & keterbatasan
