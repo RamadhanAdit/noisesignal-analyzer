@@ -13,10 +13,10 @@ Semua data diberi label "DATA SIMULASI" di dashboard. Gangguan yang dimodelkan:
 
 | Gangguan | Asal di sistem nyata | Penanganan numerik |
 |---|---|---|
-| Noise putih (σ 0,01 g) | noise elektronik sensor MEMS | rata-rata rekaman berulang, moving average |
+| Noise putih (σ 0,01 g) | noise elektronik sensor MEMS | rata-rata rekaman berulang |
 | Interferensi 50 Hz | kabel daya motor | (terlihat pada residual) |
 | Kuantisasi 3,9 mg | ADC 13-bit ADXL345 | – |
-| Spike / glitch | gangguan SPI akibat EMI | filter Hampel |
+| Spike / glitch | gangguan SPI akibat EMI | buang spike (ambang sederhana) |
 | Jitter timestamp (σ 20 µs) | latensi interrupt ESP32 | **interpolasi** ke grid seragam |
 | Paket hilang (5%) | WiFi/MQTT | **interpolasi** pengisi celah |
 
@@ -24,13 +24,15 @@ Kondisi motor yang bisa disimulasikan: **Normal**, **Unbalance**, **Misalignment
 
 ## Algoritma numerik (ditulis sendiri di `core/numerik.py`)
 
-- **Interpolasi**: linier, Newton beda terbagi lokal orde 3 (dengan tabel beda terbagi + Horner),
-  cubic spline natural (sistem tridiagonal diselesaikan dengan algoritma Thomas).
-- **Diferensiasi numerik**: beda maju O(h), beda mundur O(h), beda pusat O(h²), beda pusat 5 titik O(h⁴),
+Fokus pada dua topik Metode Numerik:
+
+- **Interpolasi**: linier (bawaan) dan Newton beda terbagi lokal orde 3 (tabel beda terbagi + Horner)
+  sebagai pembanding. Dipakai untuk mengoreksi jitter timestamp dan mengisi paket yang hilang.
+- **Diferensiasi numerik**: beda maju O(h), beda mundur O(h), beda pusat O(h²),
   dengan langkah h = k·Δt yang bisa diatur. Dipakai untuk menghitung **jerk da/dt**.
-- **Estimasi rpm**: autokorelasi, lalu puncaknya diperhalus dengan polinom Newton derajat 2 dan syarat P′(L) = 0
-  (gabungan interpolasi + diferensiasi).
-- Pra-proses: filter Hampel (median + MAD), moving average.
+- Pra-proses sederhana: spike dibuang bila |yᵢ − (yᵢ₋₁ + yᵢ₊₁)/2| > 1 g, lalu rekaman berulang dirata-rata.
+
+Output: sinyal getaran, jerk, indikator (RMS, puncak, crest factor, kurtosis) dan status **BAIK / WASPADA / BAHAYA**.
 
 NumPy hanya dipakai untuk array dan aritmetika dasar. `np.interp` dan `np.gradient` hanya dipakai
 di menu Evaluation sebagai **pembanding**.
@@ -39,8 +41,8 @@ di menu Evaluation sebagai **pembanding**.
 
 1. **Overview**: studi kasus, diagram sistem, variabel input/output, batas operasi, daftar algoritma.
 2. **Data Management**: bangkitkan simulasi (parameter motor, noise, jaringan), upload CSV, unduh data mentah/log.
-3. **Numerical Computation**: atur metode dan jalankan, telusuri perhitungan manual (beda pusat, tabel Newton, koefisien spline, estimasi rpm).
-4. **Visualization**: sinyal mentah vs referensi vs hasil, jerk, histogram noise, autokorelasi, rekaman berulang.
+3. **Numerical Computation**: atur metode dan jalankan, telusuri perhitungan manual (beda pusat, tabel beda terbagi Newton).
+4. **Visualization**: sinyal mentah vs referensi vs hasil, jerk, histogram noise, perbandingan beda maju/mundur/pusat, rekaman berulang.
 5. **Evaluation**: error & residual terhadap referensi, perbandingan metode interpolasi dan turunan, studi ukuran langkah h
    (orde empiris), efek perekaman berulang, efek koreksi jitter, validasi vs NumPy, uji hold-out.
 6. **Engineering Interpretation**: status BAIK/WASPADA/BAHAYA, indikator, interpretasi, keterbatasan, rekomendasi.
@@ -76,7 +78,7 @@ core/simulasi.py     model motor + model akuisisi sensor
 core/pipeline.py     alur analisis + indikator + status
 core/evaluasi.py     skenario uji & validasi
 core/laporan.py      pembuat laporan HTML
-tests/               uji unit (10 uji)
+tests/               uji unit (9 uji)
 data/                contoh data simulasi 5 kondisi (3 rekaman masing-masing); status: normal = BAIK,
                      unbalance/misalignment/bearing = WASPADA, bahaya_unbalance_berat = BAHAYA
 ```

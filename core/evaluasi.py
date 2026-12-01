@@ -44,7 +44,7 @@ def banding_turunan(h, motor, cfg):
     rows = []
     for m in nm.METODE_TURUNAN:
         j_bersih = nm.turunan(a_ref, dt, m, cfg.langkah_k)
-        j_ukur = nm.turunan(h.a_halus, dt, m, cfg.langkah_k)
+        j_ukur = nm.turunan(h.a, dt, m, cfg.langkah_k)
         e1 = nm.metrik_error(j_bersih[valid], jr[valid])
         e2 = nm.metrik_error(j_ukur[valid], jr[valid])
         rows.append({
@@ -55,16 +55,16 @@ def banding_turunan(h, motor, cfg):
     return pd.DataFrame(rows)
 
 
-def studi_langkah(h, motor, cfg, k_list=None, jendela_ma=None):
+def studi_langkah(h, motor, cfg, k_list=None):
     """Error turunan vs ukuran langkah h = k*dt untuk tiap metode."""
     if k_list is None:
         k_list = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20]
     dt = 1.0 / cfg.fs
     jr = sm.jerk_referensi(h.t, motor)
     a_ref = sm.akselerasi_referensi(h.t, motor)
-    a_ukur = h.a if jendela_ma is None else nm.moving_average(h.a, jendela_ma)
+    a_ukur = h.a
     valid = h.detail["valid"].copy()
-    tepi = 2 * max(k_list)
+    tepi = max(k_list)
     valid[:tepi] = False
     valid[-tepi:] = False
     rows = []
@@ -146,7 +146,7 @@ def uji_holdout(df, cfg, fraksi=0.1, seed=0):
     d = df[df["run"] == df["run"].min()].sort_values("t_s")
     t = d["t_s"].to_numpy(float)
     a = d["a_g"].to_numpy(float)
-    spike = nm.filter_hampel(a, cfg.hampel_jendela, cfg.hampel_sigma)
+    spike = nm.deteksi_spike(a, cfg.ambang_spike)
     t, a = t[~spike], a[~spike]
     idx = np.arange(1, len(t) - 1)
     uji = np.sort(rng.choice(idx, int(fraksi * len(idx)), replace=False))

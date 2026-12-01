@@ -5,13 +5,12 @@ Semua metode di file ini ditulis sendiri (tanpa scipy / np.interp / np.gradient)
 agar setiap langkah perhitungan bisa ditelusuri. NumPy hanya dipakai sebagai
 wadah array dan operasi aritmetika dasar.
 
-Isi:
-  1. Interpolasi : linier, Newton beda terbagi (lokal), cubic spline natural
-  2. Diferensiasi: beda maju, beda mundur, beda pusat, beda pusat 5 titik
-  3. Pra-pemrosesan: filter Hampel (deteksi spike), moving average
+Isi (sengaja dibuat sederhana, fokus pada 2 topik Metode Numerik):
+  1. Interpolasi : linier, Newton beda terbagi (lokal orde 3)
+  2. Diferensiasi: beda maju, beda mundur, beda pusat
+  3. Pra-pemrosesan: deteksi spike dengan ambang sederhana
   4. Metrik error : MAE, RMSE, error maksimum, SNR
 """
-
 from __future__ import annotations
 
 import numpy as np
@@ -117,92 +116,10 @@ def interpolasi_newton(x, y, xq, orde: int = 3):
     return hasil
 
 
-def algoritma_thomas(a, b, c, d):
-    """
-    Penyelesaian sistem tridiagonal  a_i x_{i-1} + b_i x_i + c_i x_{i+1} = d_i
-    (a[0] dan c[-1] diabaikan). Eliminasi maju + substitusi mundur, O(n).
-    """
-    n = len(b)
-    cp = np.zeros(n)
-    dp = np.zeros(n)
-    cp[0] = c[0] / b[0]
-    dp[0] = d[0] / b[0]
-    for i in range(1, n):
-        m = b[i] - a[i] * cp[i - 1]
-        cp[i] = c[i] / m if i < n - 1 else 0.0
-        dp[i] = (d[i] - a[i] * dp[i - 1]) / m
-    xs = np.zeros(n)
-    xs[-1] = dp[-1]
-    for i in range(n - 2, -1, -1):
-        xs[i] = dp[i] - cp[i] * xs[i + 1]
-    return xs
-
-
-def koefisien_spline_natural(x, y):
-    """
-    Cubic spline natural (S''=0 di kedua ujung).
-    Pada interval i:  S_i(t) = a_i + b_i (t-x_i) + c_i (t-x_i)^2 + d_i (t-x_i)^3
-    c_i diperoleh dari sistem tridiagonal:
-        h_{i-1} c_{i-1} + 2(h_{i-1}+h_i) c_i + h_i c_{i+1}
-            = 3[(y_{i+1}-y_i)/h_i - (y_i-y_{i-1})/h_{i-1}]
-    """
-    x, y = _cek_data(x, y)
-    n = len(x)
-    h = np.diff(x)
-    if n == 2:
-        b = np.array([(y[1] - y[0]) / h[0]])
-        return y[:1].copy(), b, np.zeros(1), np.zeros(1)
-    A = np.zeros(n)
-    B = np.ones(n)
-    C = np.zeros(n)
-    D = np.zeros(n)
-    for i in range(1, n - 1):
-        A[i] = h[i - 1]
-        B[i] = 2.0 * (h[i - 1] + h[i])
-        C[i] = h[i]
-        D[i] = 3.0 * ((y[i + 1] - y[i]) / h[i] - (y[i] - y[i - 1]) / h[i - 1])
-    c = algoritma_thomas(A, B, C, D)
-    a = y[:-1].copy()
-    b = np.empty(n - 1)
-    d = np.empty(n - 1)
-    for i in range(n - 1):
-        b[i] = (y[i + 1] - y[i]) / h[i] - h[i] * (2.0 * c[i] + c[i + 1]) / 3.0
-        d[i] = (c[i + 1] - c[i]) / (3.0 * h[i])
-    return a, b, c[:-1], d
-
-
-def interpolasi_spline(x, y, xq):
-    """Evaluasi cubic spline natural di titik-titik xq."""
-    x, y = _cek_data(x, y)
-    a, b, c, d = koefisien_spline_natural(x, y)
-    xq = np.atleast_1d(np.asarray(xq, dtype=float))
-    hasil = np.empty_like(xq)
-    for k, q in enumerate(xq):
-        i = _cari_interval(x, q)
-        t = q - x[i]
-        hasil[k] = a[i] + t * (b[i] + t * (c[i] + t * d[i]))
-    return hasil
-
-
 METODE_INTERPOLASI = {
     "Linier": interpolasi_linier,
     "Newton orde-3 (lokal)": lambda x, y, xq: interpolasi_newton(x, y, xq, orde=3),
-    "Cubic spline natural": interpolasi_spline,
 }
-
-
-def isi_data_hilang(t, y, metode: str = "Cubic spline natural"):
-    """Mengisi nilai NaN pada y (grid t seragam) memakai metode interpolasi."""
-    t = np.asarray(t, dtype=float)
-    y = np.asarray(y, dtype=float)
-    valid = ~np.isnan(y)
-    if valid.sum() < 2:
-        raise ValueError("Data valid terlalu sedikit untuk interpolasi.")
-    hasil = y.copy()
-    if (~valid).any():
-        f = METODE_INTERPOLASI[metode]
-        hasil[~valid] = f(t[valid], y[valid], t[~valid])
-    return hasil
 
 
 # ---------------------------------------------------------------------------
@@ -237,17 +154,10 @@ def turunan_pusat(y, dt, k=1):
     return (_geser(y, k) - _geser(y, -k)) / (2.0 * h)
 
 
-def turunan_pusat5(y, dt, k=1):
-    """f'(t) ≈ [-f(t+2h) + 8f(t+h) - 8f(t-h) + f(t-2h)] / (12h), error O(h^4)"""
-    h = k * dt
-    return (-_geser(y, 2 * k) + 8 * _geser(y, k) - 8 * _geser(y, -k) + _geser(y, -2 * k)) / (12.0 * h)
-
-
 METODE_TURUNAN = {
     "Beda maju O(h)": turunan_maju,
     "Beda mundur O(h)": turunan_mundur,
     "Beda pusat O(h²)": turunan_pusat,
-    "Beda pusat 5 titik O(h⁴)": turunan_pusat5,
 }
 
 
@@ -269,45 +179,23 @@ def turunan(y, dt, metode="Beda pusat O(h²)", k=1, isi_tepi=True):
 # ---------------------------------------------------------------------------
 # 3. PRA-PEMROSESAN
 # ---------------------------------------------------------------------------
-def filter_hampel(y, jendela=7, n_sigma=3.0):
+def deteksi_spike(y, ambang=1.0):
     """
-    Deteksi spike/outlier. Untuk setiap sampel dihitung median lokal dan
-    MAD (median absolute deviation). Sampel ditandai outlier bila
-        |y_i - median| > n_sigma * 1.4826 * MAD
-    Mengembalikan mask boolean (True = outlier). NaN diabaikan.
+    Deteksi spike (glitch SPI) dengan aturan sederhana:
+    sampel ke-i dianggap spike bila nilainya menyimpang lebih dari `ambang` [g]
+    dari rata-rata kedua tetangganya,
+        |y_i - (y_{i-1} + y_{i+1}) / 2| > ambang
+    Getaran motor berubah halus dari sampel ke sampel, sedangkan spike
+    melonjak sendirian, sehingga mudah dibedakan.
+    Mengembalikan mask boolean (True = spike).
     """
     y = np.asarray(y, dtype=float)
-    n = len(y)
-    r = jendela // 2
-    mask = np.zeros(n, dtype=bool)
-    for i in range(n):
-        if np.isnan(y[i]):
-            continue
-        w = y[max(0, i - r): i + r + 1]
-        w = w[~np.isnan(w)]
-        if len(w) < 3:
-            continue
-        med = np.median(w)
-        mad = 1.4826 * np.median(np.abs(w - med))
-        if mad > 0 and abs(y[i] - med) > n_sigma * mad:
-            mask[i] = True
+    mask = np.zeros(len(y), dtype=bool)
+    if len(y) < 3:
+        return mask
+    rata_tetangga = (y[:-2] + y[2:]) / 2.0
+    mask[1:-1] = np.abs(y[1:-1] - rata_tetangga) > ambang
     return mask
-
-
-def moving_average(y, jendela=5):
-    """Rata-rata bergerak terpusat (jendela ganjil); tepi memakai jendela terpotong."""
-    y = np.asarray(y, dtype=float)
-    if jendela <= 1:
-        return y.copy()
-    r = jendela // 2
-    n = len(y)
-    # prefix sum agar O(n)
-    cs = np.concatenate([[0.0], np.cumsum(y)])
-    out = np.empty(n)
-    for i in range(n):
-        a, b = max(0, i - r), min(n, i + r + 1)
-        out[i] = (cs[b] - cs[a]) / (b - a)
-    return out
 
 
 # ---------------------------------------------------------------------------

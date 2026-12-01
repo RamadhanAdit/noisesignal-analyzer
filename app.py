@@ -93,7 +93,7 @@ with st.sidebar:
       <div class='r'><span>Sumber</span><b>{'Simulasi' if punya_ref else 'Upload'}</b></div>
       <div class='r'><span>Kondisi</span><b>{ui.esc((ss.skenario or '-').split(' (')[0]) if punya_ref else '-'}</b></div>
       <div class='r'><span>RMS</span><b>{h_.indikator['RMS akselerasi [g]']:.3f} g</b></div>
-      <div class='r'><span>Kecepatan</span><b>{h_.indikator['Estimasi kecepatan [rpm]']:.0f} rpm</b></div>
+      <div class='r'><span>Puncak</span><b>{h_.indikator['Puncak akselerasi [g]']:.3f} g</b></div>
       <div class='r' style='margin-top:8px'><span>Status</span>
         <b style='color:{c_}'><span class='lamp' style='background:{c_};box-shadow:0 0 8px {c_};margin-right:6px'></span>{lvl}</b></div>
     </div>""")
@@ -133,7 +133,6 @@ def kartu_kpi(h):
         ui.kpi("Kurtosis", f"{ku:.2f}", "", f"ambang impuls {b['kurtosis_impuls']}", w_ku),
         ui.kpi("Crest factor jerk", f"{cf:.2f}", "", f"ambang {b['crest_jerk_impuls']}", w_cf),
         ui.kpi("Puncak jerk", f"{ind['Puncak jerk [g/s]']:.0f}", "g/s", f"RMS jerk {ind['RMS jerk [g/s]']:.1f} g/s", "#a78bfa"),
-        ui.kpi("Kecepatan putar", f"{ind['Estimasi kecepatan [rpm]']:.0f}", "rpm", "estimasi autokorelasi", "#60a5fa"),
     ]))
 
 
@@ -147,9 +146,8 @@ def panel_gauge(h):
     g[1].plotly_chart(ui.gauge(ind["Kurtosis akselerasi"], "Kurtosis akselerasi", 8,
                                [(0, b["kurtosis_impuls"], G), (b["kurtosis_impuls"], 1e9, Y)], format_angka=".2f"),
                       width="stretch", config={"displayModeBar": False})
-    rpm = ind["Estimasi kecepatan [rpm]"]
-    g[2].plotly_chart(ui.gauge(0 if np.isnan(rpm) else rpm, "Kecepatan putar [rpm]", 3600,
-                               [(0, 600, "#64748b"), (600, 3600, "#60a5fa")], format_angka=".0f"),
+    g[2].plotly_chart(ui.gauge(ind["Crest factor jerk"], "Crest factor jerk", 10,
+                               [(0, b["crest_jerk_impuls"], G), (b["crest_jerk_impuls"], 1e9, Y)], format_angka=".2f"),
                       width="stretch", config={"displayModeBar": False})
 
 
@@ -177,7 +175,7 @@ def halaman_overview():
     menghitung <b>jerk (da/dt)</b> dengan <b>diferensiasi numerik</b> untuk mendeteksi kerusakan motor.</p>
     <div class="chips">
       <span class="chip">Interpolasi</span><span class="chip">Diferensiasi numerik</span>
-      <span class="chip">Filter Hampel</span><span class="chip">Estimasi rpm</span>
+      <span class="chip">Indikator getaran</span>
       <span class="chip" style="color:{c};border-color:{c}66">● Status saat ini: {lvl}</span>
     </div>
   </div>
@@ -188,7 +186,7 @@ def halaman_overview():
     st.html(ui.seksi("01", "Alur sistem: dari motor sampai status"))
     tahap = [("Motor + pompa", "sumber getaran", ""), ("ADXL345", "±4 g, 3,9 mg/LSB", ""),
              ("ESP32", "SPI 3200 Hz, paket 16 sampel", ""), ("WiFi / MQTT", "packet loss", "warn"),
-             ("Filter Hampel", "buang spike", ""), ("Interpolasi", "jitter + celah", ""),
+             ("Buang spike", "ambang sederhana", ""), ("Interpolasi", "jitter + celah", ""),
              ("Rata-rata", "rekaman berulang", ""), ("Diferensiasi", "jerk da/dt", ""),
              ("Indikator", "status motor", "ok")]
     st.html("<div class='alur'>" + "".join(
@@ -203,17 +201,16 @@ def halaman_overview():
     <li>Timestamp sampel <i>tᵢ</i> [s] (tidak seragam)</li>
     <li>Akselerasi radial <i>aᵢ</i> [g]</li>
     <li>Nomor rekaman (run) untuk perekaman berulang</li>
-    <li>Parameter metode: jenis interpolasi, jenis beda hingga, langkah <i>h</i>, jendela smoothing</li></ul></div>
+    <li>Parameter metode: jenis interpolasi, jenis beda hingga, langkah <i>h</i></li></ul></div>
   <div class="info"><div class="hd"><span class="ic">⇤</span>Variabel output</div><ul>
     <li>Sinyal akselerasi seragam <i>a(t)</i> [g]</li>
     <li>Jerk <i>da/dt</i> [g/s]</li>
     <li>RMS, puncak, crest factor, kurtosis</li>
-    <li>Estimasi kecepatan putar [rpm]</li>
     <li>Status: <b style="color:#22c55e">BAIK</b> / <b style="color:#f59e0b">WASPADA</b> / <b style="color:#ef4444">BAHAYA</b></li></ul></div>
   <div class="info"><div class="hd"><span class="ic">⚠</span>Batas operasi</div><ul>
     <li>Rentang sensor ±4 g (lebih dari itu tersaturasi)</li>
     <li>Laju sampling 3200 Hz → frekuensi analisis ≤ 1600 Hz (Nyquist)</li>
-    <li>Kecepatan motor 600 sampai 3600 rpm</li>
+    <li>Kecepatan motor yang disimulasikan 600 sampai 3600 rpm</li>
     <li>Celah paket ≤ 16 sampel (5 ms); celah lebih panjang ditandai tidak valid</li>
     <li>Suhu &amp; beban dianggap konstan selama perekaman 1 s</li></ul></div>
 </div>""")
@@ -222,12 +219,10 @@ def halaman_overview():
     st.html(ui.seksi("03", "Algoritma numerik yang diimplementasikan sendiri"))
     algo = [("Interpolasi", "", "Linier", "P(t) = yᵢ + (yᵢ₊₁ − yᵢ)(t − tᵢ)/(tᵢ₊₁ − tᵢ)", "O(h²)"),
             ("Interpolasi", "", "Newton beda terbagi (lokal, orde 3)", "P(t) = Σ f[t₀..tⱼ] Π(t − tₖ)", "O(h⁴)"),
-            ("Interpolasi", "", "Cubic spline natural (+ algoritma Thomas)", "sistem tridiagonal untuk cᵢ", "O(h⁴)"),
-            ("Diferensiasi", "b", "Beda maju / mundur", "(f(t±h) − f(t)) / ±h", "O(h)"),
+            ("Diferensiasi", "b", "Beda maju / mundur", "(f(t+h) − f(t)) / h  ·  (f(t) − f(t−h)) / h", "O(h)"),
             ("Diferensiasi", "b", "Beda pusat 3 titik", "(f(t+h) − f(t−h)) / 2h", "O(h²)"),
-            ("Diferensiasi", "b", "Beda pusat 5 titik", "(−f₂ + 8f₁ − 8f₋₁ + f₋₂) / 12h", "O(h⁴)"),
-            ("Pra-proses", "c", "Filter Hampel, moving average", "median ± 1,4826·MAD", "–"),
-            ("Estimasi rpm", "d", "Autokorelasi + puncak Newton derajat 2 (P′(L)=0)", "–", "–")]
+            ("Pra-proses", "c", "Buang spike (ambang sederhana)", "|yᵢ − (yᵢ₋₁ + yᵢ₊₁)/2| > 1 g", "–"),
+            ("Pra-proses", "c", "Rata-rata rekaman berulang", "ā(t) = (1/N) Σ aₙ(t)", "–")]
     st.html("<table class='algo'><tr><th>Tahap</th><th>Metode</th><th>Rumus inti</th><th>Orde error</th></tr>" + "".join(
         f"<tr><td><span class='tag {k}'>{t}</span></td><td>{m}</td><td class='mono'>{r}</td><td class='mono'>{o}</td></tr>"
         for t, k, m, r, o in algo) + "</table>")
@@ -348,20 +343,18 @@ def halaman_komputasi():
     with st.form("form_cfg"):
         c1, c2, c3 = st.columns(3)
         with c1:
-            st.markdown("**1. Deteksi spike (Hampel)**")
-            hw = st.slider("Jendela [sampel]", 3, 31, cfg.hampel_jendela, 2)
-            hs = st.slider("Ambang [× σ robust]", 2.0, 10.0, cfg.hampel_sigma, 0.5)
+            st.markdown("**1. Buang spike**")
+            amb = st.slider("Ambang spike [g]", 0.2, 3.0, float(cfg.ambang_spike), 0.1,
+                            help="Sampel dibuang bila menyimpang lebih dari ambang ini dari rata-rata kedua tetangganya.")
         with c2:
             st.markdown("**2. Interpolasi ke grid seragam**")
             mi = st.selectbox("Metode interpolasi", list(nm.METODE_INTERPOLASI), index=list(nm.METODE_INTERPOLASI).index(cfg.metode_interp))
-            ma = st.slider("Moving average sebelum turunan [sampel]", 1, 31, cfg.jendela_ma, 2)
         with c3:
             st.markdown("**3. Diferensiasi numerik**")
             mt = st.selectbox("Metode turunan", list(nm.METODE_TURUNAN), index=list(nm.METODE_TURUNAN).index(cfg.metode_turunan))
             k = st.slider("Langkah h = k·Δt, k =", 1, 20, cfg.langkah_k)
         if st.form_submit_button("Jalankan komputasi", type="primary"):
-            ss.cfg = replace(cfg, hampel_jendela=hw, hampel_sigma=hs, metode_interp=mi,
-                             jendela_ma=ma, metode_turunan=mt, langkah_k=k)
+            ss.cfg = replace(cfg, ambang_spike=amb, metode_interp=mi, metode_turunan=mt, langkah_k=k)
             with st.spinner("Menghitung..."):
                 jalankan_komputasi()
             st.rerun()
@@ -377,10 +370,10 @@ def halaman_komputasi():
     k[4].metric("Langkah h", f"{cfg.langkah_k * dt * 1e3:.4f} ms")
 
     st.subheader("Penelusuran perhitungan manual")
-    t1, t2, t3, t4 = st.tabs(["Beda pusat (jerk)", "Newton beda terbagi", "Cubic spline", "Estimasi rpm"])
+    t1, t2 = st.tabs(["Beda pusat (jerk)", "Newton beda terbagi"])
     with t1:
         i = st.number_input("Indeks sampel i", 2, len(h.t) - 3, min(800, len(h.t) // 2), 1)
-        c = ev.contoh_manual_turunan(h.t, h.a_halus, int(i), dt)
+        c = ev.contoh_manual_turunan(h.t, h.a, int(i), dt)
         st.latex(r"f'(t_i) \approx \frac{f(t_{i+1}) - f(t_{i-1})}{2h}")
         st.markdown(f"t = {c['t_i [s]']:.6f} s, y₍ᵢ₋₁₎ = {c['y_(i-1)']:.6f} g, y₍ᵢ₊₁₎ = {c['y_(i+1)']:.6f} g, h = {dt:.6f} s")
         st.code(c["rumus"])
@@ -405,31 +398,13 @@ def halaman_komputasi():
         st.markdown(f"P({tq:.6f}) = **{c['P(tq)']:.6f} g** · fungsi `interpolasi_newton()` = {c['hasil fungsi']:.6f} g")
         if punya_ref:
             st.markdown(f"Nilai referensi sebenarnya = {sm.akselerasi_referensi([tq], ss.motor)[0]:.6f} g")
-    with t3:
-        n_show = st.slider("Jumlah titik data", 4, 12, 6)
-        xs, ys = td[:n_show], yd[:n_show]
-        a, b, cc, d = nm.koefisien_spline_natural(xs, ys)
-        st.markdown("Koefisien Sᵢ(t) = aᵢ + bᵢ(t−tᵢ) + cᵢ(t−tᵢ)² + dᵢ(t−tᵢ)³ untuk beberapa titik pertama. "
-                    "cᵢ diperoleh dengan **algoritma Thomas** pada sistem tridiagonal.")
-        st.dataframe(pd.DataFrame({"tᵢ": xs[:-1], "aᵢ": a, "bᵢ": b, "cᵢ": cc, "dᵢ": d}), width="stretch")
-    with t4:
-        r = h.rpm
-        if np.isnan(r["rpm"]):
-            st.warning("Puncak autokorelasi tidak ditemukan.")
-        else:
-            st.markdown(f"Puncak diskret autokorelasi di lag **L = {r['lag_diskret']}** sampel. Polinom Newton "
-                        f"derajat 2 melalui 3 titik di sekitarnya, lalu syarat **P′(L) = 0** memberi "
-                        f"**L = {r['lag_puncak']:.3f}** sampel → periode {r['lag_puncak'] / cfg.fs * 1e3:.3f} ms → "
-                        f"**{r['rpm']:.1f} rpm**.")
-            st.latex(r"P'(L)=b_1+b_2(2L-L_0-L_1)=0 \Rightarrow L^*=\frac{L_0+L_1}{2}-\frac{b_1}{2b_2}")
-            st.dataframe(pd.DataFrame(r["titik_newton"], columns=["lag L", "R(L)"]), width="content")
 
 
 # ---------------------------------------------------------------------------
 # 4. VISUALIZATION
 # ---------------------------------------------------------------------------
 def halaman_visual():
-    judul_halaman("Visualization", "Trend sinyal akselerasi, jerk, noise, dan autokorelasi.")
+    judul_halaman("Visualization", "Trend sinyal akselerasi, jerk, dan noise.")
     h, cfg = ss.hasil, ss.cfg
     kartu_kpi(h)
     t_max = float(h.t[-1])
@@ -466,24 +441,29 @@ def halaman_visual():
             res = h.a - sm.akselerasi_referensi(h.t, ss.motor)
             label = "Hasil − referensi [g]"
         else:
-            res = h.a - nm.moving_average(h.a, 9)
-            label = "Hasil − moving average 9 [g]"
+            res = h.a
+            label = "Akselerasi [g] (data upload tidak punya referensi)"
         fig = go.Figure(go.Histogram(x=res[h.detail["valid"]], nbinsx=60, marker_color=WARNA["hasil"]))
         fig.update_layout(height=320, margin=dict(l=10, r=10, t=10, b=10), xaxis_title=label, yaxis_title="Jumlah")
         st.plotly_chart(fig, width="stretch")
         st.caption(f"σ residual = {np.nanstd(res[h.detail['valid']]):.4f} g")
     with c2:
-        st.subheader("Autokorelasi (estimasi rpm)")
-        r = h.rpm
-        fig = go.Figure(go.Scatter(x=r["lags"] / cfg.fs * 1e3, y=r["R"], line=dict(color=WARNA["hasil"])))
-        if not np.isnan(r["rpm"]):
-            fig.add_vline(x=r["lag_puncak"] / cfg.fs * 1e3, line_dash="dash", line_color=WARNA["celah"],
-                          annotation_text=f"{r['rpm']:.0f} rpm")
-        fig.update_layout(height=320, margin=dict(l=10, r=10, t=10, b=10), xaxis_title="Lag [ms]", yaxis_title="R(L)/R(0)")
+        st.subheader("Perbandingan beda maju, mundur, pusat")
+        dt = 1.0 / cfg.fs
+        i0 = int(np.searchsorted(h.t, rentang[0]))
+        zoom = slice(i0, min(i0 + 48, len(h.t)))
+        fig = fig_dasar(320, "Jerk [g/s]")
+        if punya_ref:
+            fig.add_scatter(x=h.t[zoom], y=sm.jerk_referensi(h.t[zoom], ss.motor), name="Referensi",
+                            line=dict(color=WARNA["ref"], width=2.5))
+        for m, w in zip(nm.METODE_TURUNAN, ["#f59e0b", "#a78bfa", WARNA["hasil"]]):
+            fig.add_scatter(x=h.t[zoom], y=nm.turunan(h.a, dt, m, cfg.langkah_k)[zoom], name=m.split(" O(")[0],
+                            line=dict(color=w, width=1.3))
         st.plotly_chart(fig, width="stretch")
+        st.caption("Perbesaran 48 sampel (15 ms) dari awal rentang waktu yang dipilih.")
 
     if len(h.a_per_run) > 1:
-        st.subheader("Rekaman berulang vs rata-rata ensemble")
+        st.subheader("Rekaman berulang vs rata-ratanya")
         fig = fig_dasar(320)
         for i, ar in enumerate(h.a_per_run[:8]):
             fig.add_scatter(x=h.t[sel], y=ar[sel], name=f"run {i + 1}", line=dict(width=0.8), opacity=0.45)
@@ -503,7 +483,7 @@ def hitung_evaluasi():
     if punya_ref:
         hasil["interp"] = ev.banding_interpolasi(ss.df, cfg, ss.motor, ss.durasi)
         hasil["turunan"] = ev.banding_turunan(h, ss.motor, cfg)
-        hasil["langkah"] = ev.studi_langkah(h, ss.motor, cfg, jendela_ma=None)
+        hasil["langkah"] = ev.studi_langkah(h, ss.motor, cfg)
         hasil["ulang"] = ev.studi_ulang(ss.motor, ss.akuisisi, cfg)
         hasil["jitter"] = ev.efek_jitter(ss.df, cfg, ss.motor, ss.durasi)
         ref = sm.akselerasi_referensi(h.t, ss.motor)
@@ -561,7 +541,7 @@ def halaman_evaluasi():
         fig.update_layout(height=420, margin=dict(l=10, r=10, t=40, b=10), legend=dict(orientation="h", y=-0.25))
         st.plotly_chart(fig, width="stretch")
         orde = pd.DataFrame([{"Metode": m, "Orde teoretis": o, "Orde empiris (kemiringan log-log)": ev.orde_empiris(L, m)}
-                             for m, o in zip(nm.METODE_TURUNAN, [1, 1, 2, 4])])
+                             for m, o in zip(nm.METODE_TURUNAN, [1, 1, 2])])
         st.dataframe(orde.style.format(precision=2), width="stretch")
         best = L.loc[L.groupby("Metode")["RMSE terukur"].idxmin()][["Metode", "h [ms]", "RMSE terukur"]]
         st.markdown("**Langkah optimum pada data terukur:**")
@@ -609,10 +589,6 @@ def poin_interpretasi():
     p.append(f"Kurtosis {ind['Kurtosis akselerasi']:.2f} (sinus murni ≈ 1,5; noise Gauss = 3; > {pl.BATAS['kurtosis_impuls']} menandakan impuls). "
              f"Crest factor jerk {ind['Crest factor jerk']:.2f} (ambang {pl.BATAS['crest_jerk_impuls']}).")
     if punya_ref:
-        err = abs(ind["Estimasi kecepatan [rpm]"] - ss.motor.rpm) / ss.motor.rpm * 100
-        p.append(f"Estimasi kecepatan {ind['Estimasi kecepatan [rpm]']:.1f} rpm vs nominal {ss.motor.rpm:.0f} rpm "
-                 f"(selisih {err:.2f}%)." + (" Estimasi kurang andal karena sinyal didominasi impuls; gunakan tachometer."
-                                              if err > 1 else ""))
         f_bpfo = ss.motor.rasio_bpfo * ss.motor.f_putar
         p.append(f"Frekuensi cacat outer race bearing yang diharapkan BPFO = {ss.motor.rasio_bpfo} × {ss.motor.f_putar:.2f} Hz = "
                  f"{f_bpfo:.1f} Hz, yaitu satu impuls tiap {1000 / f_bpfo:.1f} ms.")
@@ -624,15 +600,15 @@ def poin_interpretasi():
         p.append(f"Diferensiasi memperkuat noise. Dengan h = Δt, RMSE jerk beda pusat = {float(k1['RMSE terukur'].iloc[0]):.1f} g/s, "
                  f"sedangkan error pemotongan murni hanya {float(k1['RMSE referensi'].iloc[0]):.2f} g/s. Langkah terbaik pada data ini: "
                  f"{best['Metode']} dengan h = {best['h [ms]']:.3f} ms (RMSE {best['RMSE terukur']:.1f} g/s).")
-        p.append("Untuk sinyal halus (normal, unbalance, misalignment), error didominasi noise sehingga h yang lebih besar atau "
-                 "smoothing lebih baik. Untuk impuls bearing yang berubah cepat, error didominasi pemotongan, sehingga h kecil "
-                 "dan metode orde tinggi (5 titik) lebih baik. Pemilihan h adalah kompromi kedua error tersebut.")
+        p.append("Untuk sinyal halus (normal, unbalance, misalignment), error didominasi noise sehingga h yang lebih besar "
+                 "lebih baik. Untuk impuls bearing yang berubah cepat, error didominasi pemotongan, sehingga h kecil dan "
+                 "beda pusat (orde 2) lebih baik. Pemilihan h adalah kompromi kedua error tersebut.")
         I = E["interp"].set_index("Metode")
-        p.append(f"Interpolasi di dalam celah paket: linier RMSE {I.loc['Linier', 'RMSE di dalam celah [g]']:.3f} g, spline "
-                 f"{I.loc['Cubic spline natural', 'RMSE di dalam celah [g]']:.3f} g. Metode orde tinggi lebih akurat bila data rapat, "
+        p.append(f"Interpolasi di dalam celah paket: linier RMSE {I.loc['Linier', 'RMSE di dalam celah [g]']:.3f} g, Newton orde 3 "
+                 f"{I.loc['Newton orde-3 (lokal)', 'RMSE di dalam celah [g]']:.3f} g. Metode orde tinggi lebih akurat bila data rapat, "
                  "tetapi dapat overshoot saat menebak celah panjang. Karena itu titik dalam celah tidak dipakai untuk indikator.")
         U = E["ulang"]
-        p.append(f"Perekaman berulang (synchronous averaging) menurunkan RMSE akselerasi dari {U.iloc[0]['RMSE akselerasi [g]']:.4f} g "
+        p.append(f"Perekaman berulang (rata-rata beberapa rekaman) menurunkan RMSE akselerasi dari {U.iloc[0]['RMSE akselerasi [g]']:.4f} g "
                  f"(N=1) menjadi {U.iloc[-1]['RMSE akselerasi [g]']:.4f} g (N={int(U.iloc[-1]['Jumlah rekaman N'])}), mendekati σ/√N.")
     p.append("Keterbatasan model: data bersifat simulasi; batas status adalah asumsi; tidak ada analisis spektrum (FFT), sehingga "
              "unbalance dan misalignment belum dapat dibedakan secara otomatis; celah > 5 ms tidak dapat direkonstruksi dengan andal; "
@@ -686,7 +662,7 @@ def halaman_report():
         with st.spinner("Menyiapkan evaluasi untuk laporan..."):
             hitung_evaluasi()
     h, cfg, E = ss.hasil, ss.cfg, ss.eval
-    out = pd.DataFrame({"t_s": h.t, "a_g": h.a, "a_halus_g": h.a_halus, "jerk_g_per_s": h.jerk,
+    out = pd.DataFrame({"t_s": h.t, "a_g": h.a, "jerk_g_per_s": h.jerk,
                         "dalam_celah": h.dalam_celah, "valid_untuk_indikator": h.detail["valid"]})
     if punya_ref:
         out["a_ref_g"] = sm.akselerasi_referensi(h.t, ss.motor)

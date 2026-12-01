@@ -31,30 +31,9 @@ def test_tabel_beda_terbagi_manual():
     assert np.isclose(F[0, 1], 1.0) and np.isclose(F[0, 2], 1.0)
 
 
-def test_thomas_sama_dengan_solve():
-    rng = np.random.default_rng(2)
-    n = 20
-    a, c = rng.uniform(0, 1, n), rng.uniform(0, 1, n)
-    b = 4 + rng.uniform(0, 1, n)
-    d = rng.uniform(-1, 1, n)
-    M = np.diag(b) + np.diag(a[1:], -1) + np.diag(c[:-1], 1)
-    assert np.allclose(nm.algoritma_thomas(a, b, c, d), np.linalg.solve(M, d))
-
-
-def test_spline_melalui_titik_dan_konvergen_orde4():
-    errs = []
-    for n in (20, 40, 80):
-        x = np.linspace(0, 2 * np.pi, n)
-        xq = np.linspace(1, 5, 500)  # jauh dari ujung (syarat natural)
-        assert np.allclose(nm.interpolasi_spline(x, np.sin(x), x), np.sin(x))
-        errs.append(np.max(np.abs(nm.interpolasi_spline(x, np.sin(x), xq) - np.sin(xq))))
-    orde = np.log2(errs[0] / errs[1]), np.log2(errs[1] / errs[2])
-    assert min(orde) > 3.5
-
-
 def test_orde_beda_hingga():
     t = np.linspace(0, 1, 2001)
-    for metode, orde in [("Beda maju O(h)", 1), ("Beda pusat O(h²)", 2), ("Beda pusat 5 titik O(h⁴)", 4)]:
+    for metode, orde in [("Beda maju O(h)", 1), ("Beda mundur O(h)", 1), ("Beda pusat O(h²)", 2)]:
         e = []
         for k in (8, 4):
             dt = t[1] - t[0]
@@ -69,10 +48,10 @@ def test_beda_pusat_sama_dengan_gradient():
     assert np.allclose(nm.turunan_pusat(y, 0.1)[1:-1], np.gradient(y, 0.1)[1:-1])
 
 
-def test_hampel_menemukan_spike():
-    y = np.sin(np.linspace(0, 10, 500))
-    y[[50, 200, 333]] += 5
-    assert set(np.where(nm.filter_hampel(y, 11, 5))[0]) == {50, 200, 333}
+def test_deteksi_spike_sederhana():
+    y = 0.3 * np.sin(np.linspace(0, 10, 500))
+    y[[50, 200, 333]] += 1.5
+    assert set(np.where(nm.deteksi_spike(y, 1.0))[0]) == {50, 200, 333}
 
 
 def test_jerk_referensi_adalah_turunan_akselerasi():
@@ -91,5 +70,14 @@ def test_pipeline_status_tiap_skenario():
         df, _ = sm.bangkitkan_data(sm.SKENARIO[nama], sm.ParameterAkuisisi())
         h = pl.analisis(df, pl.KonfigurasiAnalisis(), durasi=1.0)
         assert h.status["level"] == lvl, nama
-        if "bearing" not in nama:
-            assert abs(h.indikator["Estimasi kecepatan [rpm]"] - 1450) < 10
+
+
+def test_status_dataset_contoh():
+    import pandas as pd
+    folder = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+    harapan = {"contoh_normal.csv": "BAIK", "contoh_unbalance.csv": "WASPADA",
+               "contoh_misalignment.csv": "WASPADA", "contoh_bearing.csv": "WASPADA",
+               "contoh_bahaya_unbalance_berat.csv": "BAHAYA"}
+    for nama, lvl in harapan.items():
+        h = pl.analisis(pd.read_csv(os.path.join(folder, nama)), pl.KonfigurasiAnalisis())
+        assert h.status["level"] == lvl, nama
