@@ -1,6 +1,6 @@
 # NoiseSignal Analyzer: Sistem Analisis Sinyal dan Noise Sensor
 
-Proyek Akhir Metode Numerik · NRP RPL-20 · Bidang Sinyal & Telekomunikasi
+Proyek Akhir Metode Numerik · Adittio Ramadhan (2126640020) · Bidang Sinyal & Telekomunikasi
 
 ## Studi kasus
 
@@ -69,6 +69,8 @@ run,t_s,a_g
 
 ```
 app.py               dashboard Streamlit (7 menu)
+tampilan.py          tema gelap, CSS, kartu KPI, gauge, ilustrasi motor (khusus tampilan)
+.streamlit/config.toml  tema dashboard (gelap)
 core/numerik.py      algoritma numerik inti
 core/simulasi.py     model motor + model akuisisi sensor
 core/pipeline.py     alur analisis + indikator + status

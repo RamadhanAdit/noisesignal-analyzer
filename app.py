@@ -4,7 +4,6 @@ Studi kasus: monitoring getaran motor induksi penggerak pompa (ADXL345 + ESP32)
 
 Jalankan:  streamlit run app.py
 """
-
 from __future__ import annotations
 
 import json
@@ -21,16 +20,20 @@ from core import laporan as lp
 from core import numerik as nm
 from core import pipeline as pl
 from core import simulasi as sm
+import tampilan as ui
 
 st.set_page_config(page_title="NoiseSignal Analyzer", page_icon="📈", layout="wide")
+st.html(ui.CSS)
 
 JUDUL = "NoiseSignal Analyzer: Sistem Analisis Sinyal dan Noise Sensor"
 IDENTITAS = "Proyek Akhir Metode Numerik · Adittio Ramadhan (2126640020) · Bidang Sinyal & Telekomunikasi"
-WARNA = {"ref": "#2e8b57", "ukur": "#9aa5b8", "hasil": "#3b5bdb", "celah": "#e8590c", "spike": "#c92a2a"}
-WARNA_STATUS = {"BAIK": "#2e8b57", "WASPADA": "#d98c00", "BAHAYA": "#c0392b"}
+WARNA = ui.WARNA
+WARNA_STATUS = ui.WARNA_STATUS
 
 MENU = ["Overview", "Data Management", "Numerical Computation", "Visualization",
         "Evaluation", "Engineering Interpretation", "Report"]
+IKON_MENU = {"Overview": "🏠", "Data Management": "🗄️", "Numerical Computation": "🧮", "Visualization": "📈",
+             "Evaluation": "🎯", "Engineering Interpretation": "🛠️", "Report": "📄"}
 
 ss = st.session_state
 
@@ -72,110 +75,171 @@ def label_sumber():
 # Sidebar
 # ---------------------------------------------------------------------------
 with st.sidebar:
-    st.markdown("### 📈 NoiseSignal Analyzer")
-    st.caption("Monitoring getaran motor pompa")
-    menu = st.radio("Menu", MENU, label_visibility="collapsed")
+    st.html("<div class='side-brand'><div class='logo'>NS</div><div><div class='nm'>NoiseSignal Analyzer</div>"
+            "<div class='ds'>Monitoring getaran motor pompa</div></div></div>")
+    st.caption("NAVIGASI")
+    menu = st.radio("Menu", MENU, label_visibility="collapsed", format_func=lambda m: f"{IKON_MENU[m]}  {m}")
     st.divider()
     h_ = ss.hasil
-    st.markdown(f"**Data aktif:** {'Simulasi' if punya_ref else 'Upload'}")
-    if punya_ref:
-        st.caption(ss.skenario)
     lvl = h_.status["level"]
-    st.markdown(f"<span style='background:{WARNA_STATUS[lvl]};color:white;padding:3px 10px;"
-                f"border-radius:10px;font-weight:600'>{lvl}</span>", unsafe_allow_html=True)
+    c_ = WARNA_STATUS[lvl]
+    st.html(f"""<div class='side-card'>
+      <div style='font-size:.7rem;letter-spacing:.1em;font-weight:700;margin-bottom:6px'>KANAL AKTIF</div>
+      <div class='r'><span>Sumber</span><b>{'Simulasi' if punya_ref else 'Upload'}</b></div>
+      <div class='r'><span>Kondisi</span><b>{ui.esc((ss.skenario or '-').split(' (')[0]) if punya_ref else '-'}</b></div>
+      <div class='r'><span>RMS</span><b>{h_.indikator['RMS akselerasi [g]']:.3f} g</b></div>
+      <div class='r'><span>Kecepatan</span><b>{h_.indikator['Estimasi kecepatan [rpm]']:.0f} rpm</b></div>
+      <div class='r' style='margin-top:8px'><span>Status</span>
+        <b style='color:{c_}'><span class='lamp' style='background:{c_};box-shadow:0 0 8px {c_};margin-right:6px'></span>{lvl}</b></div>
+    </div>""")
     st.caption(IDENTITAS)
 
 
 def judul_halaman(teks, sub=None):
-    st.title(teks)
-    if sub:
-        st.caption(sub)
-    st.info(label_sumber(), icon="🏷️")
+    sumber = f"SIMULASI · {ss.skenario.split(' (')[0]}" if punya_ref else "DATA UPLOAD"
+    st.html(ui.topbar(teks, sub or IDENTITAS, ss.hasil.status["level"], sumber))
+    st.html(f"<div class='sumber'>🏷️ {ui.esc(label_sumber())}</div>")
 
 
-def fig_dasar(tinggi=380, judul_y="Akselerasi [g]"):
+def fig_dasar(tinggi=380, judul_y="Akselerasi [g]", template=None):
     fig = go.Figure()
     fig.update_layout(height=tinggi, margin=dict(l=10, r=10, t=30, b=10),
                       xaxis_title="Waktu [s]", yaxis_title=judul_y,
                       legend=dict(orientation="h", y=1.08), hovermode="x unified")
+    if template:
+        fig.update_layout(template=template)
     return fig
+
+
+def kartu_kpi(h):
+    """Baris kartu KPI utama (dipakai di beberapa halaman)."""
+    ind, lvl = h.indikator, h.status["level"]
+    b = pl.BATAS
+    rms = ind["RMS akselerasi [g]"]
+    w_rms = WARNA_STATUS["BAHAYA"] if rms >= b["rms_bahaya"] else WARNA_STATUS["WASPADA"] if rms >= b["rms_waspada"] else WARNA_STATUS["BAIK"]
+    ku = ind["Kurtosis akselerasi"]
+    w_ku = WARNA_STATUS["WASPADA"] if ku >= b["kurtosis_impuls"] else WARNA_STATUS["BAIK"]
+    cf = ind["Crest factor jerk"]
+    w_cf = WARNA_STATUS["WASPADA"] if cf >= b["crest_jerk_impuls"] else WARNA_STATUS["BAIK"]
+    st.html(ui.kpi_grid([
+        ui.kpi("Status", lvl, ket="Impulsif" if h.status["impulsif"] else "Tidak impulsif", warna=WARNA_STATUS[lvl]),
+        ui.kpi("RMS akselerasi", f"{rms:.3f}", "g", f"waspada {b['rms_waspada']} · bahaya {b['rms_bahaya']}", w_rms),
+        ui.kpi("Puncak akselerasi", f"{ind['Puncak akselerasi [g]']:.3f}", "g", f"crest factor {ind['Crest factor akselerasi']:.2f}"),
+        ui.kpi("Kurtosis", f"{ku:.2f}", "", f"ambang impuls {b['kurtosis_impuls']}", w_ku),
+        ui.kpi("Crest factor jerk", f"{cf:.2f}", "", f"ambang {b['crest_jerk_impuls']}", w_cf),
+        ui.kpi("Puncak jerk", f"{ind['Puncak jerk [g/s]']:.0f}", "g/s", f"RMS jerk {ind['RMS jerk [g/s]']:.1f} g/s", "#a78bfa"),
+        ui.kpi("Kecepatan putar", f"{ind['Estimasi kecepatan [rpm]']:.0f}", "rpm", "estimasi autokorelasi", "#60a5fa"),
+    ]))
+
+
+def panel_gauge(h):
+    ind, b = h.indikator, pl.BATAS
+    G, Y, R = WARNA_STATUS["BAIK"], WARNA_STATUS["WASPADA"], WARNA_STATUS["BAHAYA"]
+    g = st.columns(3)
+    g[0].plotly_chart(ui.gauge(ind["RMS akselerasi [g]"], "RMS akselerasi [g]", 0.4,
+                               [(0, b["rms_waspada"], G), (b["rms_waspada"], b["rms_bahaya"], Y), (b["rms_bahaya"], 1e9, R)]),
+                      width="stretch", config={"displayModeBar": False})
+    g[1].plotly_chart(ui.gauge(ind["Kurtosis akselerasi"], "Kurtosis akselerasi", 8,
+                               [(0, b["kurtosis_impuls"], G), (b["kurtosis_impuls"], 1e9, Y)], format_angka=".2f"),
+                      width="stretch", config={"displayModeBar": False})
+    rpm = ind["Estimasi kecepatan [rpm]"]
+    g[2].plotly_chart(ui.gauge(0 if np.isnan(rpm) else rpm, "Kecepatan putar [rpm]", 3600,
+                               [(0, 600, "#64748b"), (600, 3600, "#60a5fa")], format_angka=".0f"),
+                      width="stretch", config={"displayModeBar": False})
 
 
 # ---------------------------------------------------------------------------
 # 1. OVERVIEW
 # ---------------------------------------------------------------------------
 def halaman_overview():
-    st.title(JUDUL)
-    st.caption(IDENTITAS)
-    st.markdown("""
-**Studi kasus.** Sebuah motor induksi 3 fasa **2,2 kW, 4 kutub, 1450 rpm** menggerakkan pompa air
-sentrifugal. Akselerometer MEMS **ADXL345** dibaut pada **rumah bearing sisi beban (drive end)**,
-sumbu ukur radial horizontal. **ESP32** membaca sensor lewat SPI pada **3200 Hz**, mengemas setiap
-16 sampel menjadi satu paket, lalu mengirimnya lewat **WiFi/MQTT** ke server dashboard ini.
-
-Masalah yang dianalisis: sinyal yang diterima server **tidak bersih**. Ada noise sensor, interferensi
-jala-jala 50 Hz, kuantisasi ADC, glitch SPI (spike), timestamp yang tidak seragam karena latensi interrupt
-(jitter), dan paket yang hilang di jaringan. Sistem ini membersihkan sinyal dengan **interpolasi**, lalu
-menghitung **jerk (da/dt)** dengan **diferensiasi numerik** untuk mendeteksi kerusakan motor.
-""")
-    st.graphviz_chart("""
-digraph {
- rankdir=LR; node [shape=box style="rounded,filled" fillcolor="#eef2f8" color="#5470c6" fontname="Helvetica" fontsize=11];
- motor [label="Motor + pompa\\n(sumber getaran)"]; sensor [label="ADXL345\\n±4 g, 3,9 mg/LSB"];
- esp [label="ESP32\\nSPI 3200 Hz\\npaket 16 sampel"]; net [label="WiFi / MQTT\\n(packet loss)" fillcolor="#fff4e6" color="#e8590c"];
- hampel [label="Filter Hampel\\n(buang spike)"]; interp [label="Interpolasi\\n(jitter + celah)"];
- avg [label="Rata-rata\\nrekaman berulang"]; diff [label="Diferensiasi numerik\\n(jerk da/dt)"];
- ind [label="Indikator &\\nstatus motor" fillcolor="#e6f4ea" color="#2e8b57"];
- motor->sensor->esp->net->hampel->interp->avg->diff->ind;
-}""")
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        st.subheader("Variabel input")
-        st.markdown("""
-- Timestamp sampel *tᵢ* [s] (tidak seragam)
-- Akselerasi radial *aᵢ* [g]
-- Nomor rekaman (run) untuk perekaman berulang
-- Parameter metode: jenis interpolasi, jenis beda hingga, langkah *h*, jendela smoothing
-""")
-    with c2:
-        st.subheader("Variabel output")
-        st.markdown("""
-- Sinyal akselerasi seragam *a(t)* [g]
-- Jerk *da/dt* [g/s]
-- RMS, puncak, crest factor, kurtosis
-- Estimasi kecepatan putar [rpm]
-- Status: **BAIK / WASPADA / BAHAYA**
-""")
-    with c3:
-        st.subheader("Batas operasi")
-        st.markdown("""
-- Rentang sensor ±4 g (lebih dari itu tersaturasi)
-- Laju sampling 3200 Hz → frekuensi analisis ≤ 1600 Hz (Nyquist)
-- Kecepatan motor 600 sampai 3600 rpm
-- Celah paket ≤ 16 sampel (5 ms); celah lebih panjang ditandai tidak valid
-- Suhu & beban dianggap konstan selama perekaman 1 s
-""")
-    st.subheader("Algoritma numerik yang diimplementasikan sendiri")
-    st.markdown("""
-| Tahap | Metode | Rumus inti | Orde error |
-|---|---|---|---|
-| Interpolasi | Linier | P(t) = yᵢ + (yᵢ₊₁ − yᵢ)(t − tᵢ)/(tᵢ₊₁ − tᵢ) | O(h²) |
-| Interpolasi | Newton beda terbagi (lokal, orde 3) | P(t) = Σ f[t₀..tⱼ] Π(t − tₖ) | O(h⁴) |
-| Interpolasi | Cubic spline natural (+ algoritma Thomas) | sistem tridiagonal untuk cᵢ | O(h⁴) |
-| Diferensiasi | Beda maju / mundur | (f(t±h) − f(t)) / ±h | O(h) |
-| Diferensiasi | Beda pusat 3 titik | (f(t+h) − f(t−h)) / 2h | O(h²) |
-| Diferensiasi | Beda pusat 5 titik | (−f₂ + 8f₁ − 8f₋₁ + f₋₂) / 12h | O(h⁴) |
-| Pra-proses | Filter Hampel, moving average | median ± 1,4826·MAD | – |
-| Estimasi rpm | Autokorelasi + puncak Newton derajat 2 (P′(L)=0) | – | – |
-""")
     h = ss.hasil
-    st.subheader("Ringkasan data aktif")
-    k = st.columns(4)
-    k[0].metric("Status", h.status["level"])
-    k[1].metric("RMS akselerasi", f"{h.indikator['RMS akselerasi [g]']:.3f} g")
-    k[2].metric("Puncak jerk", f"{h.indikator['Puncak jerk [g/s]']:.0f} g/s")
-    k[3].metric("Kecepatan", f"{h.indikator['Estimasi kecepatan [rpm]']:.0f} rpm")
-    st.info(label_sumber(), icon="🏷️")
+    lvl = h.status["level"]
+    c = WARNA_STATUS[lvl]
+
+    # --- Hero: tujuan aplikasi + ilustrasi motor -------------------------------------------
+    st.html(f"""
+<div class="hero">
+  <div>
+    <div class="eyebrow">Sistem monitoring getaran · {ui.esc(IDENTITAS)}</div>
+    <h1>{ui.esc(JUDUL)}</h1>
+    <p><b>Studi kasus.</b> Sebuah motor induksi 3 fasa <b>2,2 kW, 4 kutub, 1450 rpm</b> menggerakkan pompa air
+    sentrifugal. Akselerometer MEMS <b>ADXL345</b> dibaut pada <b>rumah bearing sisi beban (drive end)</b>,
+    sumbu ukur radial horizontal. <b>ESP32</b> membaca sensor lewat SPI pada <b>3200 Hz</b>, mengemas setiap
+    16 sampel menjadi satu paket, lalu mengirimnya lewat <b>WiFi/MQTT</b> ke server dashboard ini.</p>
+    <p><b>Masalah yang dianalisis.</b> Sinyal yang diterima server <b>tidak bersih</b>: ada noise sensor, interferensi
+    jala-jala 50 Hz, kuantisasi ADC, glitch SPI (spike), timestamp yang tidak seragam karena latensi interrupt
+    (jitter), dan paket yang hilang di jaringan. Sistem ini membersihkan sinyal dengan <b>interpolasi</b>, lalu
+    menghitung <b>jerk (da/dt)</b> dengan <b>diferensiasi numerik</b> untuk mendeteksi kerusakan motor.</p>
+    <div class="chips">
+      <span class="chip">Interpolasi</span><span class="chip">Diferensiasi numerik</span>
+      <span class="chip">Filter Hampel</span><span class="chip">Estimasi rpm</span>
+      <span class="chip" style="color:{c};border-color:{c}66">● Status saat ini: {lvl}</span>
+    </div>
+  </div>
+  <div>{ui.motor_img()}</div>
+</div>""")
+
+    # --- Alur sistem -------------------------------------------------------------------------
+    st.html(ui.seksi("01", "Alur sistem: dari motor sampai status"))
+    tahap = [("Motor + pompa", "sumber getaran", ""), ("ADXL345", "±4 g, 3,9 mg/LSB", ""),
+             ("ESP32", "SPI 3200 Hz, paket 16 sampel", ""), ("WiFi / MQTT", "packet loss", "warn"),
+             ("Filter Hampel", "buang spike", ""), ("Interpolasi", "jitter + celah", ""),
+             ("Rata-rata", "rekaman berulang", ""), ("Diferensiasi", "jerk da/dt", ""),
+             ("Indikator", "status motor", "ok")]
+    st.html("<div class='alur'>" + "".join(
+        f"<div class='st {k}'><div class='n'>TAHAP {i + 1:02d}</div><div class='t'>{t}</div><div class='d'>{d}</div></div>"
+        for i, (t, d, k) in enumerate(tahap)) + "</div>")
+
+    # --- Variabel & batas operasi ------------------------------------------------------------
+    st.html(ui.seksi("02", "Variabel & batas operasi"))
+    st.html("""
+<div class="info-grid">
+  <div class="info"><div class="hd"><span class="ic">⇥</span>Variabel input</div><ul>
+    <li>Timestamp sampel <i>tᵢ</i> [s] (tidak seragam)</li>
+    <li>Akselerasi radial <i>aᵢ</i> [g]</li>
+    <li>Nomor rekaman (run) untuk perekaman berulang</li>
+    <li>Parameter metode: jenis interpolasi, jenis beda hingga, langkah <i>h</i>, jendela smoothing</li></ul></div>
+  <div class="info"><div class="hd"><span class="ic">⇤</span>Variabel output</div><ul>
+    <li>Sinyal akselerasi seragam <i>a(t)</i> [g]</li>
+    <li>Jerk <i>da/dt</i> [g/s]</li>
+    <li>RMS, puncak, crest factor, kurtosis</li>
+    <li>Estimasi kecepatan putar [rpm]</li>
+    <li>Status: <b style="color:#22c55e">BAIK</b> / <b style="color:#f59e0b">WASPADA</b> / <b style="color:#ef4444">BAHAYA</b></li></ul></div>
+  <div class="info"><div class="hd"><span class="ic">⚠</span>Batas operasi</div><ul>
+    <li>Rentang sensor ±4 g (lebih dari itu tersaturasi)</li>
+    <li>Laju sampling 3200 Hz → frekuensi analisis ≤ 1600 Hz (Nyquist)</li>
+    <li>Kecepatan motor 600 sampai 3600 rpm</li>
+    <li>Celah paket ≤ 16 sampel (5 ms); celah lebih panjang ditandai tidak valid</li>
+    <li>Suhu &amp; beban dianggap konstan selama perekaman 1 s</li></ul></div>
+</div>""")
+
+    # --- Algoritma numerik -------------------------------------------------------------------
+    st.html(ui.seksi("03", "Algoritma numerik yang diimplementasikan sendiri"))
+    algo = [("Interpolasi", "", "Linier", "P(t) = yᵢ + (yᵢ₊₁ − yᵢ)(t − tᵢ)/(tᵢ₊₁ − tᵢ)", "O(h²)"),
+            ("Interpolasi", "", "Newton beda terbagi (lokal, orde 3)", "P(t) = Σ f[t₀..tⱼ] Π(t − tₖ)", "O(h⁴)"),
+            ("Interpolasi", "", "Cubic spline natural (+ algoritma Thomas)", "sistem tridiagonal untuk cᵢ", "O(h⁴)"),
+            ("Diferensiasi", "b", "Beda maju / mundur", "(f(t±h) − f(t)) / ±h", "O(h)"),
+            ("Diferensiasi", "b", "Beda pusat 3 titik", "(f(t+h) − f(t−h)) / 2h", "O(h²)"),
+            ("Diferensiasi", "b", "Beda pusat 5 titik", "(−f₂ + 8f₁ − 8f₋₁ + f₋₂) / 12h", "O(h⁴)"),
+            ("Pra-proses", "c", "Filter Hampel, moving average", "median ± 1,4826·MAD", "–"),
+            ("Estimasi rpm", "d", "Autokorelasi + puncak Newton derajat 2 (P′(L)=0)", "–", "–")]
+    st.html("<table class='algo'><tr><th>Tahap</th><th>Metode</th><th>Rumus inti</th><th>Orde error</th></tr>" + "".join(
+        f"<tr><td><span class='tag {k}'>{t}</span></td><td>{m}</td><td class='mono'>{r}</td><td class='mono'>{o}</td></tr>"
+        for t, k, m, r, o in algo) + "</table>")
+
+    # --- Nilai pengukuran (di bawah, perlu scroll) -------------------------------------------
+    st.html("<div class='scroll-hint'>▼ &nbsp; Panel monitoring data aktif &nbsp; ▼</div>")
+    st.html(ui.seksi("04", "Monitoring: ringkasan data aktif"))
+    st.html(f"<div class='sumber'>🏷️ {ui.esc(label_sumber())}</div>")
+    kartu_kpi(h)
+    panel_gauge(h)
+    sel = h.t <= min(0.12, h.t[-1])
+    fig = fig_dasar(280)
+    fig.add_scatter(x=h.t[sel], y=h.a[sel], name="Akselerasi hasil", line=dict(color=WARNA["hasil"], width=1.4),
+                    fill="tozeroy", fillcolor="rgba(34,211,238,0.08)")
+    fig.update_layout(title=dict(text="Trend akselerasi (0–120 ms)", font=dict(size=13)), showlegend=False)
+    st.plotly_chart(fig, width="stretch")
+    st.caption("Detail lengkap ada di menu Visualization, Evaluation, dan Engineering Interpretation.")
 
 
 # ---------------------------------------------------------------------------
@@ -360,8 +424,9 @@ def halaman_komputasi():
 # 4. VISUALIZATION
 # ---------------------------------------------------------------------------
 def halaman_visual():
-    judul_halaman("Visualization")
+    judul_halaman("Visualization", "Trend sinyal akselerasi, jerk, noise, dan autokorelasi.")
     h, cfg = ss.hasil, ss.cfg
+    kartu_kpi(h)
     t_max = float(h.t[-1])
     rentang = st.slider("Rentang waktu ditampilkan [s]", 0.0, t_max, (0.0, min(0.12, t_max)), 0.005)
     sel = (h.t >= rentang[0]) & (h.t <= rentang[1])
@@ -417,7 +482,7 @@ def halaman_visual():
         fig = fig_dasar(320)
         for i, ar in enumerate(h.a_per_run[:8]):
             fig.add_scatter(x=h.t[sel], y=ar[sel], name=f"run {i + 1}", line=dict(width=0.8), opacity=0.45)
-        fig.add_scatter(x=h.t[sel], y=h.a[sel], name="Rata-rata", line=dict(color="black", width=2))
+        fig.add_scatter(x=h.t[sel], y=h.a[sel], name="Rata-rata", line=dict(color="#f8fafc", width=2))
         st.plotly_chart(fig, width="stretch")
 
 
@@ -575,13 +640,10 @@ def poin_interpretasi():
 def halaman_interpretasi():
     judul_halaman("Engineering Interpretation")
     h = ss.hasil
-    lvl = h.status["level"]
-    st.markdown(f"<div style='background:{WARNA_STATUS[lvl]};color:white;padding:16px 20px;border-radius:10px;"
-                f"font-size:22px;font-weight:700'>Status motor: {lvl}</div>", unsafe_allow_html=True)
-    for c in h.status["catatan"]:
-        st.markdown(f"- {c}")
+    st.html(ui.status_panel(h.status["level"], h.status["catatan"]))
+    panel_gauge(h)
     ind = pd.DataFrame([{"Indikator": k, "Nilai": v} for k, v in h.indikator.items()])
-    st.dataframe(ind.style.format({"Nilai": "{:.3f}"}), width="stretch")
+    st.dataframe(ind.style.format({"Nilai": "{:.3f}"}), width="stretch", hide_index=True)
     with st.expander("Aturan status yang dipakai"):
         st.markdown(f"""
 - **BAIK**: RMS < {pl.BATAS['rms_waspada']} g dan tidak impulsif
@@ -625,11 +687,11 @@ def halaman_report():
     c1, c2, c3 = st.columns(3)
 
     sel = h.t <= min(0.12, h.t[-1])
-    fa = fig_dasar(320)
+    fa = fig_dasar(320, template="plotly_white")
     if punya_ref:
         fa.add_scatter(x=h.t[sel], y=out["a_ref_g"][sel], name="Referensi", line=dict(color=WARNA["ref"]))
     fa.add_scatter(x=h.t[sel], y=h.a[sel], name="Hasil", line=dict(color=WARNA["hasil"]))
-    fj = fig_dasar(320, "Jerk [g/s]")
+    fj = fig_dasar(320, "Jerk [g/s]", template="plotly_white")
     if punya_ref:
         fj.add_scatter(x=h.t[sel], y=out["jerk_ref_g_per_s"][sel], name="Referensi", line=dict(color=WARNA["ref"]))
     fj.add_scatter(x=h.t[sel], y=h.jerk[sel], name="Numerik", line=dict(color=WARNA["hasil"]))
