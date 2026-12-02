@@ -3,7 +3,7 @@
 Proyek Akhir Metode Numerik · Adittio Ramadhan (2126640020) · Bidang Sinyal & Telekomunikasi
 
 <p align="center">
-  <img src="poster/Poster_NoiseSignal_Analyzer.png" alt="Poster NoiseSignal Analyzer" width="800">
+  <img src="poster/Poster_NoiseSignal_Analyzer.png" alt="Poster NoiseSignal Analyzer" width="900">
 </p>
 
 ## Studi kasus
