@@ -2,6 +2,10 @@
 
 Proyek Akhir Metode Numerik · Adittio Ramadhan (2126640020) · Bidang Sinyal & Telekomunikasi
 
+<p align="center">
+  <img src="poster/Poster_NoiseSignal_Analyzer.png" alt="Poster NoiseSignal Analyzer" width="600">
+</p>
+
 ## Studi kasus
 
 Monitoring getaran **motor induksi 3 fasa 2,2 kW (1450 rpm) penggerak pompa air**.
